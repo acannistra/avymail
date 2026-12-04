@@ -77,11 +77,26 @@
       //
       // The NAC media server sends images as application/octet-stream, so a
       // direct link downloads the file. An <img> element shows the image
-      // correctly. The page shows images from the NAC media server only, so
-      // that the page cannot show images from other sites.
+      // correctly. The page shows images only from the sources below, so
+      // that the page cannot show images from other sites:
+      // - the NAC media server
+      // - the Cloudinary accounts of CAIC ("dozsqvbas") and Avalanche Canada
+      //   ("forecasts")
       (function () {
-        var ALLOWED_ORIGIN =
-          "https://avalanche-org-media.s3.us-west-2.amazonaws.com";
+        var ALLOWED_SOURCES = [
+          {
+            origin: "https://avalanche-org-media.s3.us-west-2.amazonaws.com",
+            pathPrefix: "/",
+          },
+          {
+            origin: "https://res.cloudinary.com",
+            pathPrefix: "/dozsqvbas/image/upload/",
+          },
+          {
+            origin: "https://res.cloudinary.com",
+            pathPrefix: "/forecasts/image/upload/",
+          },
+        ];
         var message = document.getElementById("message");
         var image = document.getElementById("image");
 
@@ -99,7 +114,15 @@
           url = null;
         }
 
-        if (!url || url.origin !== ALLOWED_ORIGIN) {
+        var allowed =
+          url &&
+          ALLOWED_SOURCES.some(function (source) {
+            return (
+              url.origin === source.origin &&
+              url.pathname.indexOf(source.pathPrefix) === 0
+            );
+          });
+        if (!allowed) {
           showError("This link does not contain a valid forecast image.");
           return;
         }
