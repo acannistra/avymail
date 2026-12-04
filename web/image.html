@@ -40,6 +40,11 @@
         padding: 24px 0;
       }
 
+      .caption {
+        max-width: 700px;
+        margin: 12px auto 0;
+        white-space: pre-line;
+      }
       .links {
         text-align: center;
         margin-top: 12px;
@@ -61,6 +66,7 @@
     <main>
       <p class="message" id="message">Loading image…</p>
       <img id="image" alt="Image from an avalanche forecast" hidden />
+      <p class="caption" id="caption" hidden></p>
       <p class="links" id="links" hidden>
         <a id="download" href="#" download>Download this image</a>
       </p>
@@ -106,7 +112,13 @@
           image.hidden = true;
         }
 
-        var src = new URLSearchParams(window.location.search).get("src");
+        // The caption is plain text. The page shows it as text, never as HTML.
+        var MAX_CAPTION_CHARS = 1000;
+        var params = new URLSearchParams(window.location.search);
+        var caption = (params.get("caption") || "")
+          .trim()
+          .slice(0, MAX_CAPTION_CHARS);
+        var src = params.get("src");
         var url = null;
         try {
           url = new URL(src);
@@ -130,6 +142,12 @@
         image.onload = function () {
           message.hidden = true;
           image.hidden = false;
+          if (caption) {
+            var captionElement = document.getElementById("caption");
+            captionElement.textContent = caption;
+            captionElement.hidden = false;
+            image.alt = caption;
+          }
           document.getElementById("download").href = url.href;
           document.getElementById("links").hidden = false;
         };
