@@ -67,18 +67,8 @@ THUMBNAIL_TRANSFORM = "c_limit,w_600,f_jpg"
 LARGE_TRANSFORM = "c_limit,w_2000,f_jpg"
 CLOUDINARY_UPLOAD = "/image/upload/"
 
-# The fields of a forecast product that make the content hash. Images are not
-# in the hash, so a change to the images only does not send an email again.
-HASH_FIELDS = (
-    "issueDateTime",
-    "expiryDateTime",
-    "dangerRatings",
-    "avalancheProblems",
-    "avalancheSummary",
-)
-ISO_TIME = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$"
-)
+# The elevation bands of a CAIC danger rating.
+DANGER_BANDS = ("alp", "tln", "btl")
 
 Point = Tuple[float, float]  # (longitude, latitude), as in GeoJSON
 
@@ -262,9 +252,9 @@ def convert_discussion(discussion: Optional[dict]) -> Optional[str]:
 
 
 def _normalize(value: Any) -> Any:
-    """Return the value in a form that does not change with format or order.
+    """Return the value in a form that does not change with order.
 
-    Times get one format. Lists of strings, such as aspect codes, are sorted.
+    Lists of strings, such as aspect codes, are sorted.
     """
     if isinstance(value, dict):
         return {k: _normalize(v) for k, v in value.items()}
@@ -273,19 +263,42 @@ def _normalize(value: Any) -> Any:
         if all(isinstance(v, str) for v in items):
             return sorted(items)
         return items
-    if isinstance(value, str) and ISO_TIME.match(value):
-        return parse_time(value)
     return value
 
 
 def content_hash(product: dict) -> str:
-    """Return a hash of the forecast content of a product.
+    """Return a hash of the most important content of a forecast.
 
-    CAIC can change a forecast after it issues it. The API does not show if
-    the issue time changes when that occurs. Thus, for CAIC subscriptions,
-    send-avymail.py sends a forecast when this hash changes.
+    For CAIC subscriptions, send-avymail.py sends a forecast when this hash
+    changes. CAIC can change a forecast after it issues it, and the API does not
+    show if the issue time changes when that occurs.
+
+    The hash has only the content of the first forecast day:
+    - the danger rating of each elevation band
+    - the avalanche problems
+    - the bottom line (the summary)
+
+    Times are not in the hash. Thus a new forecast with the same content as
+    the forecast before it does not send an email. Images, the second-day
+    ratings and the regional discussion are not in the hash.
     """
-    content = _normalize({k: product.get(k) for k in HASH_FIELDS})
+    danger_days = sorted(
+        product.get("dangerRatings", {}).get("days") or [],
+        key=lambda d: d.get("position", 0),
+    )
+    problem_days = product.get("avalancheProblems", {}).get("days") or []
+    summary_days = product.get("avalancheSummary", {}).get("days") or []
+    content = _normalize(
+        {
+            "danger": (
+                {k: danger_days[0].get(k) for k in DANGER_BANDS}
+                if danger_days
+                else None
+            ),
+            "problems": problem_days[0] if problem_days else [],
+            "bottom_line": summary_days[0].get("content") if summary_days else None,
+        }
+    )
     encoded = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
