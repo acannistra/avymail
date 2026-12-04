@@ -326,14 +326,21 @@
                             </td>
                           </tr>
                           <tr id="point-label-row" style="display: none">
-                            <td><b>Location name</b>:</td>
-                            <td>
+                            <td colspan="2">
+                              <label for="point-label"
+                                ><b>Location name</b>:</label
+                              ><br />
                               <input
                                 id="point-label"
                                 type="text"
                                 maxlength="40"
                                 placeholder="For example: Berthoud Pass"
-                                style="width: 250px"
+                                style="
+                                  width: 100%;
+                                  max-width: 250px;
+                                  box-sizing: border-box;
+                                  margin-top: 4px;
+                                "
                               />
                             </td>
                           </tr>
