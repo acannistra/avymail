@@ -16,6 +16,7 @@ from dateutil import parser
 from typing import List
 
 import avalanche
+import caic
 import failure_report
 import s3records
 from api import S3_STORE
@@ -34,6 +35,7 @@ SES_CLIENT = boto3.client("sesv2", region_name="us-east-1")
 AVYMAIL_API = environ.get("AVYMAIL_API", "https://avymail.fly.dev")
 TEMPLATE_FILE = environ.get("EMAIL_TEMPLATE", "mailtemplate.html")
 A3_API = avalanche.AvalancheAPI()
+CAIC_API = caic.CAICAPI()
 RECIPIENTS_DB = s3records.S3Records(S3_STORE)
 CODE_VERSION_HASH = ""
 try:
@@ -255,8 +257,16 @@ def send_forecast(
     output: bool,
     send_anyway: bool = False,
 ):
-    forecast = A3_API.get_forecast(r["center_id"], r["zone_id"])
     center_meta = A3_API.get_center_meta(r["center_id"])
+    if r["center_id"] == caic.CENTER_ID:
+        # A CAIC subscription is a point. See caic.py.
+        forecast = CAIC_API.get_forecast(
+            r["zone_id"], float(r["lat"]), float(r["lon"]), r["label"], center_meta
+        )
+        if forecast is None:
+            return None
+    else:
+        forecast = A3_API.get_forecast(r["center_id"], r["zone_id"])
 
     forecast = transform_forecast(forecast, center_meta, r["zone_id"])
 
@@ -367,7 +377,18 @@ def main(*args, **kwargs):
                 zone_id="3028",
                 data_last_updated_time=datetime.datetime.now()
                 - datetime.timedelta(days=1),
-            )
+            ),
+            # A point near Berthoud Pass.
+            dict(
+                email="tony.cannistra+avymailtest@gmail.com",
+                center_id=caic.CENTER_ID,
+                zone_id="caic-test",
+                lat=39.798,
+                lon=-105.777,
+                label="Berthoud Pass",
+                data_last_updated_time=datetime.datetime.now()
+                - datetime.timedelta(days=1),
+            ),
         ]
     email_config = None
     sent_emails = 0
