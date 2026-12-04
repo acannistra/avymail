@@ -72,8 +72,11 @@ var areasByCenter = {};
 
 // The MapTiler API key for the basemap. The key is public, because the
 // browser sends it. In the MapTiler account, the key accepts requests only
-// from the avy.email origin. With no key, the map uses OpenStreetMap tiles.
-var MAPTILER_KEY = "";
+// from the avy.email and localhost origins. Thus each tile request must send
+// the page's origin: crossOrigin sends the Origin header, and referrerPolicy
+// sends the origin in the Referer header. With no key, the map uses
+// OpenStreetMap tiles.
+var MAPTILER_KEY = "Jr6mz4QtB1Lx7nbn46T1";
 
 var OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>';
@@ -87,6 +90,7 @@ function basemapLayer() {
         maxZoom: 14,
         tileSize: 256,
         crossOrigin: true,
+        referrerPolicy: "strict-origin-when-cross-origin",
         attribution:
           '<a href="https://www.maptiler.com/copyright/" target="_blank">&copy; MapTiler</a> ' +
           OSM_ATTRIBUTION,
@@ -104,9 +108,12 @@ function initPointMap() {
   basemapLayer().addTo(pointMap);
   // A click that is not on a forecast area.
   pointMap.on("click", () => {
-    setPointInfo(
-      "This location is not in a forecast area. Click in a colored area."
-    );
+    var text =
+      "That location is not in a forecast area. Click in a colored area.";
+    if (selectedPoint) {
+      text += " Your pin did not move.";
+    }
+    setPointInfo(text);
   });
 }
 
