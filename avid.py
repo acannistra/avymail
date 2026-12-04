@@ -345,16 +345,22 @@ def content_hash(forecast: Forecast) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def has_rating(forecast: Forecast) -> bool:
+    """Return True if one or more days have a danger rating.
+
+    Values such as 'noForecast', 'norating' and 'earlyseason' are not ratings.
+    """
+    return any(
+        DANGER_VALUES.get(d.get(k) or "") for d in forecast.danger for k in DANGER_BANDS
+    )
+
+
 def has_forecast(forecast: Forecast) -> bool:
     """Return False if the forecast has no danger rating and no bottom line.
 
     CAIC gives 'noForecast' ratings to areas that it does not forecast.
     """
-    if any(
-        DANGER_VALUES.get(d.get(k) or "") for d in forecast.danger for k in DANGER_BANDS
-    ):
-        return True
-    return bool(forecast.bottom_line)
+    return has_rating(forecast) or bool(forecast.bottom_line)
 
 
 def to_nac_forecast(
@@ -368,10 +374,14 @@ def to_nac_forecast(
     # The label goes into the Subject header, so remove line breaks.
     label = " ".join(label.split())
     published = parse_time(forecast.issued)
+    # A product with no rating on any day, such as an early-season message,
+    # is general avalanche information and not a daily forecast. The email
+    # then shows no danger table and says that the product has no ratings.
+    is_rated = has_rating(forecast)
 
     return {
         "id": forecast.product_id,
-        "product_type": "forecast",
+        "product_type": "forecast" if is_rated else "summary",
         "status": "published",
         "author": forecast.author,
         "published_time": published,
@@ -382,7 +392,7 @@ def to_nac_forecast(
         "weather_discussion": None,
         "announcement": None,
         "media": convert_media(forecast.images + forecast.extra_images),
-        "danger": convert_danger(forecast.danger),
+        "danger": convert_danger(forecast.danger) if is_rated else [],
         "forecast_avalanche_problems": convert_problems(forecast.problems),
         "forecast_zone": [{"id": zone_id, "name": label, "url": forecast.url}],
         "forecast_area_names": forecast.area_names,
