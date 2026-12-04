@@ -12,10 +12,12 @@ Avalanche Center (NAC) forecast, so that send-avymail.py can use the same
 transform and email template for all centers.
 """
 
+import hashlib
 import html
+import json
 import re
 import urllib.parse
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import requests
 from cachetools import func
@@ -64,6 +66,19 @@ ELEVATION_LABELS = [
 THUMBNAIL_TRANSFORM = "c_limit,w_600,f_jpg"
 LARGE_TRANSFORM = "c_limit,w_2000,f_jpg"
 CLOUDINARY_UPLOAD = "/image/upload/"
+
+# The fields of a forecast product that make the content hash. Images are not
+# in the hash, so a change to the images only does not send an email again.
+HASH_FIELDS = (
+    "issueDateTime",
+    "expiryDateTime",
+    "dangerRatings",
+    "avalancheProblems",
+    "avalancheSummary",
+)
+ISO_TIME = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$"
+)
 
 Point = Tuple[float, float]  # (longitude, latitude), as in GeoJSON
 
@@ -246,6 +261,35 @@ def convert_discussion(discussion: Optional[dict]) -> Optional[str]:
     return heading + discussion["message"]
 
 
+def _normalize(value: Any) -> Any:
+    """Return the value in a form that does not change with format or order.
+
+    Times get one format. Lists of strings, such as aspect codes, are sorted.
+    """
+    if isinstance(value, dict):
+        return {k: _normalize(v) for k, v in value.items()}
+    if isinstance(value, list):
+        items = [_normalize(v) for v in value]
+        if all(isinstance(v, str) for v in items):
+            return sorted(items)
+        return items
+    if isinstance(value, str) and ISO_TIME.match(value):
+        return parse_time(value)
+    return value
+
+
+def content_hash(product: dict) -> str:
+    """Return a hash of the forecast content of a product.
+
+    CAIC can change a forecast after it issues it. The API does not show if
+    the issue time changes when that occurs. Thus, for CAIC subscriptions,
+    send-avymail.py sends a forecast when this hash changes.
+    """
+    content = _normalize({k: product.get(k) for k in HASH_FIELDS})
+    encoded = json.dumps(content, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def has_forecast(product: dict) -> bool:
     """Return False if the product has no danger rating and no summary.
 
@@ -328,6 +372,7 @@ def to_nac_forecast(
         "forecast_avalanche_problems": convert_problems(product),
         "forecast_zone": [{"id": zone_id, "name": label, "url": point_url(lat, lon)}],
         "forecast_area_names": area_names(product, center_meta),
+        "content_hash": content_hash(product),
         "avalanche_center": {"id": CENTER_ID, "name": CENTER_NAME, "url": CENTER_URL},
     }
 

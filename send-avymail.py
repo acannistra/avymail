@@ -215,6 +215,9 @@ def get_template(file: str) -> jinja2.Template:
 
 
 def is_forecast_updated(r: Recipient, forecast: dict) -> bool:
+    # CAIC forecasts have a content hash. See caic.content_hash().
+    if forecast.get("content_hash"):
+        return r.get("data_hash") != forecast["content_hash"]
     try:
         return parser.parse(forecast["published_time_utc"]) > parser.parse(
             r["data_last_updated_time"]
@@ -237,6 +240,8 @@ def update_db_record(db_idx, forecast):
     RECIPIENTS_DB.data[db_idx]["data_last_updated_time"] = forecast[
         "published_time_utc"
     ]
+    if forecast.get("content_hash"):
+        RECIPIENTS_DB.data[db_idx]["data_hash"] = forecast["content_hash"]
 
 
 def obfuscate_email(email):
