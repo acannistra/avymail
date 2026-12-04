@@ -7,6 +7,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <meta name="theme-color" content="#fafafa" />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
     <style>
       @media only screen and (max-width: 620px) {
         table.body h1 {
@@ -240,10 +246,10 @@
                             margin-bottom: 15px;
                           "
                         >
-                          Receive various American avalanche forecasts in your
-                          e-mail when they're released or updated. Your e-mail
-                          is stored securely. You can unsubscribe whenever you
-                          want to, on your own.
+                          Receive American and Canadian avalanche forecasts in
+                          your e-mail when they're released or updated. Your
+                          e-mail is stored securely. You can unsubscribe
+                          whenever you want to, on your own.
                         </p>
 
                         <p
@@ -285,12 +291,50 @@
                               </select>
                             </td>
                           </tr>
-                          <tr>
+                          <tr id="zone-row">
                             <td><b>Zone</b>:</td>
                             <td>
                               <select name="center" id="nac-zone">
                                 <option>Loading...</option>
                               </select>
+                            </td>
+                          </tr>
+                          <!-- Centers with dynamic forecast areas (Colorado
+                          and Canada): the subscriber puts a pin on a map and
+                          gives the location a name. These rows show only for
+                          those centers. -->
+                          <tr id="point-help-row" style="display: none">
+                            <td colspan="2">
+                              This center changes its forecast areas each day.
+                              Click the map to put a pin on the location that
+                              you want forecasts for. Each e-mail has the
+                              forecast for the area that contains your pin on
+                              that day. Colors show today's highest danger in
+                              each area.
+                            </td>
+                          </tr>
+                          <tr id="point-map-row" style="display: none">
+                            <td colspan="2">
+                              <div
+                                id="point-map"
+                                style="height: 320px; width: 100%"
+                              ></div>
+                              <p
+                                id="point-info"
+                                style="margin: 8px 0 0 0; min-height: 1.4em"
+                              ></p>
+                            </td>
+                          </tr>
+                          <tr id="point-label-row" style="display: none">
+                            <td><b>Location name</b>:</td>
+                            <td>
+                              <input
+                                id="point-label"
+                                type="text"
+                                maxlength="40"
+                                placeholder="For example: Berthoud Pass"
+                                style="width: 250px"
+                              />
                             </td>
                           </tr>
 
@@ -421,6 +465,11 @@
       </tr>
     </table>
     <script src="https://code.jquery.com/jquery-3.6.3.slim.min.js"></script>
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
     <script src="app.js"></script>
   </body>
 </html>
