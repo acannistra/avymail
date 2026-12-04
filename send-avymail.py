@@ -16,7 +16,7 @@ from dateutil import parser
 from typing import List
 
 import avalanche
-import caic
+import avid
 import failure_report
 import s3records
 from api import S3_STORE
@@ -35,7 +35,7 @@ SES_CLIENT = boto3.client("sesv2", region_name="us-east-1")
 AVYMAIL_API = environ.get("AVYMAIL_API", "https://avymail.fly.dev")
 TEMPLATE_FILE = environ.get("EMAIL_TEMPLATE", "mailtemplate.html")
 A3_API = avalanche.AvalancheAPI()
-CAIC_API = caic.CAICAPI()
+AVID_API = avid.AvidAPI()
 RECIPIENTS_DB = s3records.S3Records(S3_STORE)
 CODE_VERSION_HASH = ""
 try:
@@ -215,7 +215,7 @@ def get_template(file: str) -> jinja2.Template:
 
 
 def is_forecast_updated(r: Recipient, forecast: dict) -> bool:
-    # CAIC forecasts have a content hash. See caic.content_hash().
+    # Forecasts from avid.py have a content hash. See avid.content_hash().
     if forecast.get("content_hash"):
         return r.get("data_hash") != forecast["content_hash"]
     try:
@@ -262,15 +262,17 @@ def send_forecast(
     output: bool,
     send_anyway: bool = False,
 ):
-    center_meta = A3_API.get_center_meta(r["center_id"])
-    if r["center_id"] == caic.CENTER_ID:
-        # A CAIC subscription is a point. See caic.py.
-        forecast = CAIC_API.get_forecast(
-            r["zone_id"], float(r["lat"]), float(r["lon"]), r["label"], center_meta
+    if r["center_id"] in avid.SOURCES:
+        # A subscription to a center with dynamic forecast areas is a point.
+        # See avid.py.
+        forecast = AVID_API.get_forecast(
+            r["center_id"], r["zone_id"], float(r["lat"]), float(r["lon"]), r["label"]
         )
         if forecast is None:
             return None
+        center_meta = {"timezone": forecast["timezone"]}
     else:
+        center_meta = A3_API.get_center_meta(r["center_id"])
         forecast = A3_API.get_forecast(r["center_id"], r["zone_id"])
 
     forecast = transform_forecast(forecast, center_meta, r["zone_id"])
@@ -386,7 +388,7 @@ def main(*args, **kwargs):
             # A point near Berthoud Pass.
             dict(
                 email="tony.cannistra+avymailtest@gmail.com",
-                center_id=caic.CENTER_ID,
+                center_id="CAIC",
                 zone_id="caic-test",
                 lat=39.798,
                 lon=-105.777,
