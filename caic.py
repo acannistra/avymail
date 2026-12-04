@@ -266,6 +266,11 @@ def _normalize(value: Any) -> Any:
     return value
 
 
+def _hash_time(value: Optional[str]) -> Optional[str]:
+    """Return the time in one format, so that a format change is not a change."""
+    return parse_time(value) if value else None
+
+
 def content_hash(product: dict) -> str:
     """Return a hash of the most important content of a forecast.
 
@@ -273,14 +278,14 @@ def content_hash(product: dict) -> str:
     changes. CAIC can change a forecast after it issues it, and the API does not
     show if the issue time changes when that occurs.
 
-    The hash has only the content of the first forecast day:
-    - the danger rating of each elevation band
-    - the avalanche problems
-    - the bottom line (the summary)
+    The hash has only these items:
+    - the issue time and the expiry time
+    - for the first forecast day: the danger rating of each elevation band,
+      the avalanche problems, and the bottom line (the summary)
 
-    Times are not in the hash. Thus a new forecast with the same content as
-    the forecast before it does not send an email. Images, the second-day
-    ratings and the regional discussion are not in the hash.
+    Thus each new forecast sends an email, and so does a change to the
+    content above. Images, the second-day ratings and the regional discussion
+    are not in the hash.
     """
     danger_days = sorted(
         product.get("dangerRatings", {}).get("days") or [],
@@ -290,6 +295,8 @@ def content_hash(product: dict) -> str:
     summary_days = product.get("avalancheSummary", {}).get("days") or []
     content = _normalize(
         {
+            "issued": _hash_time(product.get("issueDateTime")),
+            "expires": _hash_time(product.get("expiryDateTime")),
             "danger": (
                 {k: danger_days[0].get(k) for k in DANGER_BANDS}
                 if danger_days
