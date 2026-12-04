@@ -38,6 +38,10 @@ REQUEST_TIMEOUT_SECONDS = 30
 
 # All runs in one process use the same data for this time.
 CACHE_TTL_SECONDS = 60
+# The signup map shows the areas. The areas change once or twice each day.
+AREA_MAP_CACHE_TTL_SECONDS = 300
+# Decimal places of the area map coordinates. 4 places is about 10 m.
+AREA_MAP_DECIMALS = 4
 # The names of the CAIC base areas change only between seasons.
 ZONE_NAMES_CACHE_TTL_SECONDS = 3600
 
@@ -178,6 +182,13 @@ def geometry_contains(geometry: dict, point: Point) -> bool:
         ):
             return True
     return False
+
+
+def _round_coordinates(value: Any) -> Any:
+    """Return GeoJSON coordinates with AREA_MAP_DECIMALS decimal places."""
+    if isinstance(value, (int, float)):
+        return round(value, AREA_MAP_DECIMALS)
+    return [_round_coordinates(v) for v in value]
 
 
 def bbox_contains(bbox: Optional[Sequence[float]], point: Point) -> bool:
@@ -709,3 +720,66 @@ class AvidAPI:
 
         source.add_discussion(self, forecast, lat, lon)
         return to_nac_forecast(forecast, center_id, zone_id, label)
+
+    def is_in_area(self, center_id: str, lat: float, lon: float) -> bool:
+        """Return True if one of today's forecast areas contains the point."""
+        source = SOURCES[center_id]
+        areas = self._get(f"{source.base_url}/{source.areas_path}")
+        return find_area_id(areas, lat, lon) is not None
+
+    @func.ttl_cache(maxsize=4, ttl=AREA_MAP_CACHE_TTL_SECONDS)
+    def area_map(self, center_id: str) -> dict:
+        """Return today's forecast areas as GeoJSON, for the signup map.
+
+        Each feature has these properties:
+        - area_id
+        - names: the names of the base areas in the area
+        - danger: the first-day rating of each elevation band (0 to 5)
+        - max_danger: the highest of the three ratings
+        - rated: False if the area has no rating, for example early season
+        """
+        source = SOURCES[center_id]
+        areas = self._get(f"{source.base_url}/{source.areas_path}")
+        products = {
+            source.area_id(p): p
+            for p in self._get(f"{source.base_url}/{source.products_path}")
+            if p.get("type") == FORECAST_TYPE
+        }
+
+        features = []
+        for feature in areas.get("features", []):
+            properties: Dict[str, Any] = {
+                "area_id": feature["id"],
+                "names": [],
+                "danger": None,
+                "max_danger": 0,
+                "rated": False,
+            }
+            product = products.get(feature["id"])
+            if product:
+                lon, lat = (feature.get("properties") or {}).get("centroid") or (0, 0)
+                forecast = source.parse(product, lat, lon)
+                day = forecast.danger[0] if forecast.danger else {}
+                danger = {
+                    b: DANGER_VALUES.get(day.get(b) or "", 0) for b in DANGER_BANDS
+                }
+                properties.update(
+                    names=forecast.area_names,
+                    danger=danger,
+                    max_danger=max(danger.values()),
+                    rated=has_rating(forecast),
+                )
+            features.append(
+                {
+                    "type": "Feature",
+                    "id": feature["id"],
+                    "geometry": {
+                        "type": feature["geometry"]["type"],
+                        "coordinates": _round_coordinates(
+                            feature["geometry"]["coordinates"]
+                        ),
+                    },
+                    "properties": properties,
+                }
+            )
+        return {"type": "FeatureCollection", "features": features}
