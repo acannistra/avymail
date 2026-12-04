@@ -70,13 +70,38 @@ var pointMarker = null;
 var selectedPoint = null;
 var areasByCenter = {};
 
+// The MapTiler API key for the basemap. The key is public, because the
+// browser sends it. In the MapTiler account, the key accepts requests only
+// from the avy.email origin. With no key, the map uses OpenStreetMap tiles.
+var MAPTILER_KEY = "";
+
+var OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>';
+
+function basemapLayer() {
+  if (MAPTILER_KEY) {
+    return L.tileLayer(
+      "https://api.maptiler.com/maps/outdoor-v4/256/{z}/{x}/{y}@2x.png?key=" +
+        encodeURIComponent(MAPTILER_KEY),
+      {
+        maxZoom: 14,
+        tileSize: 256,
+        crossOrigin: true,
+        attribution:
+          '<a href="https://www.maptiler.com/copyright/" target="_blank">&copy; MapTiler</a> ' +
+          OSM_ATTRIBUTION,
+      }
+    );
+  }
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 14,
+    attribution: OSM_ATTRIBUTION,
+  });
+}
+
 function initPointMap() {
   pointMap = L.map("point-map");
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 14,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(pointMap);
+  basemapLayer().addTo(pointMap);
   // A click that is not on a forecast area.
   pointMap.on("click", () => {
     setPointInfo(
