@@ -9,6 +9,8 @@ from subprocess import check_output, CalledProcessError
 from typing import Optional
 import copy
 import sys
+import base64
+import zlib
 
 import jinja2
 import pytz
@@ -64,12 +66,34 @@ NEXT_DAY_PUBLISH_HOUR = 12
 
 PREHEADER_MAX_CHARS = 150
 
+# The image viewer page shows the caption of an image. The image link gives the
+# caption in the "c" parameter. See encode_caption().
+CAPTION_MAX_CHARS = 600
+
 
 def strip_html(text: Optional[str]) -> str:
     """Return the plain text of an HTML fragment, on one line."""
     if not text:
         return ""
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+
+
+def encode_caption(caption: Optional[str]) -> str:
+    """Return an image caption in a short form for the image viewer link.
+
+    The result is the plain text of the caption (CAPTION_MAX_CHARS at most),
+    compressed with raw deflate and encoded with URL-safe base64 without
+    padding. web/image.html decodes it. The compressed form is shorter than
+    the percent-encoded text, so the email is smaller.
+    """
+    text = strip_html(caption)
+    if len(text) > CAPTION_MAX_CHARS:
+        text = text[: CAPTION_MAX_CHARS - 1].rsplit(" ", 1)[0] + "…"
+    if not text:
+        return ""
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+    data = compressor.compress(text.encode("utf-8")) + compressor.flush()
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
 def short_date(d: datetime.date) -> str:
@@ -205,6 +229,10 @@ def transform_forecast(forecast: dict, center_meta: dict, zone_id: str) -> dict:
     forecast["preheader"] = preheader or f"{forecast['product_label']} for {zone_name}."
 
     forecast["code_version"] = CODE_VERSION_HASH
+
+    for item in forecast.get("media") or []:
+        if isinstance(item, dict):
+            item["caption_param"] = encode_caption(item.get("caption"))
 
     return forecast
 

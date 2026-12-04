@@ -115,9 +115,39 @@
         // The caption is plain text. The page shows it as text, never as HTML.
         var MAX_CAPTION_CHARS = 1000;
         var params = new URLSearchParams(window.location.search);
-        var caption = (params.get("caption") || "")
-          .trim()
-          .slice(0, MAX_CAPTION_CHARS);
+
+        // The "c" parameter is the caption, compressed with raw deflate and
+        // encoded with URL-safe base64 (see encode_caption() in
+        // send-avymail.py). The "caption" parameter is the caption as plain
+        // text. If the browser cannot decode "c", the page shows no caption.
+        function decodeCaption(encoded) {
+          if (!encoded || typeof DecompressionStream === "undefined") {
+            return Promise.resolve("");
+          }
+          try {
+            var base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
+            var binary = atob(base64);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            var stream = new Blob([bytes])
+              .stream()
+              .pipeThrough(new DecompressionStream("deflate-raw"));
+            return new Response(stream).text().catch(function () {
+              return "";
+            });
+          } catch (e) {
+            return Promise.resolve("");
+          }
+        }
+
+        var captionText = params.get("c")
+          ? decodeCaption(params.get("c"))
+          : Promise.resolve(params.get("caption") || "");
+        var captionReady = captionText.then(function (text) {
+          return text.trim().slice(0, MAX_CAPTION_CHARS);
+        });
         var src = params.get("src");
         var url = null;
         try {
@@ -142,12 +172,14 @@
         image.onload = function () {
           message.hidden = true;
           image.hidden = false;
-          if (caption) {
-            var captionElement = document.getElementById("caption");
-            captionElement.textContent = caption;
-            captionElement.hidden = false;
-            image.alt = caption;
-          }
+          captionReady.then(function (caption) {
+            if (caption) {
+              var captionElement = document.getElementById("caption");
+              captionElement.textContent = caption;
+              captionElement.hidden = false;
+              image.alt = caption;
+            }
+          });
           document.getElementById("download").href = url.href;
           document.getElementById("links").hidden = false;
         };
