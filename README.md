@@ -1,6 +1,6 @@
 # [`avymail`](https://avy.email)
 
-Get various American avalanche forecasts in your e-mail. [Sign up.](https://avy.email)
+Get various avalanche forecasts in your e-mail. Supports most US + Canada forecast centers. [Sign up.](https://avy.email)
 
 <p align="center">
   <img height=600 src="docs/screenshot.png">
