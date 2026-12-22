@@ -2,6 +2,7 @@ import click
 import requests
 import json
 import datetime
+import hashlib
 import html
 import re
 from os import environ
@@ -242,6 +243,63 @@ def get_template(file: str) -> jinja2.Template:
         return jinja2.Environment().from_string(_f.read())
 
 
+def edit_hash(forecast: dict) -> Optional[str]:
+    """Return a hash of the content that causes an update email when it changes.
+
+    A center can edit a forecast and keep the same published_time. The hash
+    has the danger ratings of each day and the plain text of the bottom line.
+    It does not have the other content, so a small correction in the discussion
+    does not send an email.
+
+    The forecast must be the result of transform_forecast(). Returns None for
+    products that are not forecasts, and for forecasts from avid.py, which have
+    their own content hash.
+    """
+    if forecast.get("content_hash") or not forecast["is_forecast"]:
+        return None
+    content = {
+        "danger": [
+            [d.get("valid_day"), d["upper"], d["middle"], d["lower"]]
+            for d in forecast["danger"]
+        ],
+        "bottom_line": strip_html(forecast.get("bottom_line")),
+    }
+    encoded = json.dumps(content, sort_keys=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def is_same_publication(r: Recipient, forecast: dict) -> bool:
+    """Return True if the last email had the same published_time."""
+    try:
+        return parser.parse(forecast["published_time_utc"]) == parser.parse(
+            r["data_last_updated_time"]
+        )
+    except TypeError:
+        return False
+
+
+def is_forecast_edited(r: Recipient, forecast: dict) -> bool:
+    """Return True if the center edited the forecast that the recipient has."""
+    new_hash = edit_hash(forecast)
+    return bool(
+        new_hash
+        and r.get("data_hash")
+        and r["data_hash"] != new_hash
+        and is_same_publication(r, forecast)
+    )
+
+
+def store_missing_hash(r: Recipient, forecast: dict):
+    """Add the edit hash to a record that does not have one.
+
+    Without a stored hash, there is nothing to compare, so no email is sent.
+    Later edits are compared with this hash.
+    """
+    new_hash = edit_hash(forecast)
+    if new_hash and not r.get("data_hash") and is_same_publication(r, forecast):
+        r["data_hash"] = new_hash
+
+
 def is_forecast_updated(r: Recipient, forecast: dict) -> bool:
     # Forecasts from avid.py have a content hash. See avid.content_hash().
     if forecast.get("content_hash"):
@@ -268,8 +326,9 @@ def update_db_record(db_idx, forecast):
     RECIPIENTS_DB.data[db_idx]["data_last_updated_time"] = forecast[
         "published_time_utc"
     ]
-    if forecast.get("content_hash"):
-        RECIPIENTS_DB.data[db_idx]["data_hash"] = forecast["content_hash"]
+    new_hash = forecast.get("content_hash") or edit_hash(forecast)
+    if new_hash:
+        RECIPIENTS_DB.data[db_idx]["data_hash"] = new_hash
 
 
 def obfuscate_email(email):
@@ -305,8 +364,13 @@ def send_forecast(
 
     forecast = transform_forecast(forecast, center_meta, r["zone_id"])
 
-    if not send_anyway and not is_forecast_updated(r, forecast):
+    edited = is_forecast_edited(r, forecast)
+    if not send_anyway and not edited and not is_forecast_updated(r, forecast):
+        store_missing_hash(r, forecast)
         return None
+
+    if edited:
+        forecast["subject"] = f"Updated: {forecast['subject']}"
 
     # Do not send an expired product. The stored timestamp does not change, so
     # the recipient gets the next product that the center publishes.
